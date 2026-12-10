@@ -82,7 +82,9 @@ Live power is fetched only for logs. If adding a predefined gauge later, EnergyI
 Webhook rules to preserve:
 
 - Pass `authorization` and `x-twin-id` headers **exactly** as `/hello` returned them
-- `/hello` authorization is an Azure **SharedAccessSignature** (SAS) string, not a JWT — parse expiry from the SAS `se` query parameter (unix seconds). EnergyID documents ~48 h validity; refresh via `/hello` (and on HTTP 401)
+- Cache `/hello` `webhookUrl` with the token (do not fall back to `ENERGYID_WEBHOOK_URL` when a stored URL exists); EnergyID may rotate URL / auth / twin together
+- On webhook HTTP 401 **or** 5xx, call `/hello` again once and retry with the refreshed credentials
+- `/hello` authorization is an Azure **SharedAccessSignature** (SAS) string, not a JWT — parse expiry from the SAS `se` query parameter (unix seconds). EnergyID documents ~48 h validity; refresh via `/hello` (and on HTTP 401 / 5xx)
 - Accept HTTP 200 and 201 as success
 - On 401, call `/hello` again and retry once
 - If `/hello` returns `claimCode` / `claimUrl`, fail with a clear “claim this device” message
