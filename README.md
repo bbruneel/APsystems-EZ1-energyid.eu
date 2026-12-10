@@ -164,7 +164,7 @@ The application uses loguru for structured logging with automatic rotation, comp
 - **Compression**: Rotated logs are automatically compressed with gzip
 - **Retention**: Old logs are automatically deleted after 30 days
 - **Structured format**: Logs include timestamps, log levels, module/function names, and line numbers
-- **Security**: Bearer tokens are automatically masked in all log entries
+- **Security**: Bearer tokens are masked for intentional debug logs; provisioning key/secret values are scrubbed from log messages; exception diagnostics (`diagnose`) are off so frame locals (including credentials) are never written to the log file
 
 ### Configuring Logging
 

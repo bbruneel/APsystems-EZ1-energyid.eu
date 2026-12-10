@@ -6,8 +6,14 @@ Configures structured logging with rotation, compression, and retention.
 - Log file path can be controlled via ENERGYID_LOG_FILE environment variable.
 - Console logging can be controlled via ENERGYID_CONSOLE_LOGGING environment variable.
 All can be specified in .env file or as environment variables.
+
+Exception diagnostics (variable values) are disabled so provisioning secrets and
+tokens never appear in logged tracebacks. Message text is also scrubbed for known
+secret env values and common credential patterns.
 """
 
+import os
+import re
 import sys
 from pathlib import Path
 
@@ -28,6 +34,28 @@ DEFAULT_LOG_FILE = "/var/log/energyid/energyid.log"
 FALLBACK_LOG_FILE = Path.home() / ".local" / "log" / "energyid" / "energyid.log"
 LOG_RETENTION_DAYS = 30
 DEFAULT_CONSOLE_LOGGING = "false"
+
+# Env vars whose values must never appear in log output.
+SENSITIVE_ENV_VARS = ("ENERGYID_KEY", "ENERGYID_SECRET")
+
+# Dict-style dumps from exception diagnose / debug reprs, e.g.
+# 'provisioning_key': '78U8A6172GEH'
+_PROVISIONING_DICT_RE = re.compile(
+    r"(['\"]provisioning_(?:key|secret)['\"]\s*:\s*['\"])([^'\"]+)(['\"])",
+    re.IGNORECASE,
+)
+# HTTP header style: X-Provisioning-Key: value
+_PROVISIONING_HEADER_RE = re.compile(
+    r"(X-Provisioning-(?:Key|Secret)\s*[:=]\s*)(\S+)",
+    re.IGNORECASE,
+)
+# Env-style accidental logs: ENERGYID_KEY=...
+_SENSITIVE_ENV_ASSIGN_RE = re.compile(
+    r"((?:ENERGYID_KEY|ENERGYID_SECRET)\s*[:=]\s*)(\S+)",
+    re.IGNORECASE,
+)
+
+_REDACTED = "[REDACTED]"
 
 
 def mask_token(bearer_token: str) -> str:
@@ -57,6 +85,57 @@ def mask_token(bearer_token: str) -> str:
 
     # Show first 10 chars and last 4 chars
     return f"Bearer {token[:10]}...{token[-4:]}"
+
+
+def mask_secret(
+    secret: str, *, visible_prefix: int = 2, visible_suffix: int = 2
+) -> str:
+    """Mask a short secret (provisioning key/secret) for intentional debug use."""
+    if not secret:
+        return ""
+    if len(secret) <= visible_prefix + visible_suffix + 1:
+        return _REDACTED
+    return f"{secret[:visible_prefix]}...{secret[-visible_suffix:]}"
+
+
+def _secrets_from_env() -> tuple[str, ...]:
+    """Collect non-empty sensitive env values to scrub from log text."""
+    secrets: list[str] = []
+    for name in SENSITIVE_ENV_VARS:
+        value = os.getenv(name)
+        if value is None:
+            continue
+        stripped = value.strip()
+        if stripped:
+            secrets.append(stripped)
+    # Longest first so partial overlaps redact fully
+    secrets.sort(key=len, reverse=True)
+    return tuple(secrets)
+
+
+def redact_secrets(text: str, secrets: tuple[str, ...] | None = None) -> str:
+    """Redact provisioning credentials and related patterns from log text."""
+    if not text:
+        return text
+
+    if secrets is None:
+        secrets = _secrets_from_env()
+
+    redacted = text
+    for secret in secrets:
+        if secret:
+            redacted = redacted.replace(secret, _REDACTED)
+
+    redacted = _PROVISIONING_DICT_RE.sub(rf"\1{_REDACTED}\3", redacted)
+    redacted = _PROVISIONING_HEADER_RE.sub(rf"\1{_REDACTED}", redacted)
+    redacted = _SENSITIVE_ENV_ASSIGN_RE.sub(rf"\1{_REDACTED}", redacted)
+    return redacted
+
+
+def _scrub_record(record: dict) -> bool:
+    """Loguru filter: scrub secrets from the message before it is written."""
+    record["message"] = redact_secrets(str(record["message"]))
+    return True
 
 
 def get_log_level() -> str:
@@ -115,17 +194,24 @@ def setup_logging(
         "{name}:{function}:{line} - {message}"
     )
 
+    # diagnose=False: never dump local variable values (would leak ENERGYID_KEY/SECRET
+    # from ProvisioningConfig in exception frames). Scrub filter covers message text.
+    common_handler_kwargs = {
+        "format": log_format,
+        "level": level,
+        "filter": _scrub_record,
+        "backtrace": True,
+        "diagnose": False,
+    }
+
     # Add file handler with rotation, compression, and retention
     logger.add(
         log_file_path,
         rotation="00:00",  # Rotate daily at midnight
         retention=f"{LOG_RETENTION_DAYS} days",  # Keep logs for 30 days
         compression="gz",  # Compress rotated files
-        format=log_format,
-        level=level,
         enqueue=True,  # Thread-safe logging
-        backtrace=True,  # Include stack trace in exceptions
-        diagnose=True,  # Include variable values in exceptions
+        **common_handler_kwargs,
     )
 
     # Add console handler if enabled (for development/debugging)
@@ -137,9 +223,8 @@ def setup_logging(
             lambda msg: print(
                 msg, end=""
             ),  # Use print for console to work with redirection
-            format=log_format,
-            level=level,
             colorize=True,
+            **common_handler_kwargs,
         )
 
     logger.info(f"Logging initialized: level={level}, file={log_file_path}")

@@ -117,7 +117,7 @@ CI (`.github/workflows/python-package-conda.yml`) runs `uv sync --extra dev`, fl
 
 - Match the Solarbank sibling: `src/` layout, `env.example`, `loguru`, `aiosqlite`, deploy/package/version scripts
 - Keep functions typed; prefer small modules over a HA-style coordinator
-- Never log raw bearer tokens (`logging_config.mask_token`)
+- Never log raw bearer tokens or provisioning credentials (`logging_config.mask_token` / `redact_secrets`; keep loguru `diagnose=False`)
 - EnergyID /hello and webhook tests belong in `tests/test_energyid.py`; token cache tests in `tests/test_token_store.py`; reading queue tests in `tests/test_reading_store.py`
 - Do not hit the real inverter or EnergyID from unit tests — mock `APsystemsEZ1M` and HTTP
 - When adding inverter metrics, update the EnergyID mapping (if a predefined key exists), tests, README, and this file
