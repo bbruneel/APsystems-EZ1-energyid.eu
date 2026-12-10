@@ -36,10 +36,17 @@ def _decode_sas_exp(authorization: str) -> int:
     """
     token = authorization.replace("Bearer ", "").strip()
     if not token.startswith(f"{SAS_PREFIX} "):
-        preview = token[:48] + ("..." if len(token) > 48 else "")
+        # Never embed credential bytes in the exception — logger.exception would
+        # persist them even with diagnose=False.
+        if not token:
+            kind = "empty"
+        elif token.count(".") == 2:
+            kind = "JWT-like"
+        else:
+            kind = "non-SAS"
         raise ValueError(
             "EnergyID authorization must be a SharedAccessSignature token "
-            f"(got {preview!r})"
+            f"(got {kind})"
         )
 
     # Body is sr=...&sig=...&se=<unix>&skn=...

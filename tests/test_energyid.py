@@ -123,8 +123,17 @@ def test_decode_sas_exp_reads_se_parameter() -> None:
 
 
 def test_decode_sas_exp_rejects_non_sas_and_missing_se() -> None:
-    with pytest.raises(ValueError, match="SharedAccessSignature"):
+    with pytest.raises(ValueError, match="got JWT-like") as jwt_exc:
         _decode_sas_exp("Bearer eyJhbGciOiJub25lIn0.e30.sig")
+    assert "eyJhbGci" not in str(jwt_exc.value)
+
+    with pytest.raises(ValueError, match="got non-SAS") as other_exc:
+        _decode_sas_exp("not-a-sas secret-material-must-not-appear")
+    assert "secret-material-must-not-appear" not in str(other_exc.value)
+
+    with pytest.raises(ValueError, match="got empty"):
+        _decode_sas_exp("")
+
     with pytest.raises(ValueError, match="missing se"):
         _decode_sas_exp(
             "SharedAccessSignature sr=https%3a%2f%2fexample&sig=abc&skn=key"
