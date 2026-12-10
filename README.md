@@ -53,7 +53,7 @@ Two ready-to-run example curl commands for EnergyID integration.
 
 #### Hello endpoint
 - Use this to verify provisioning keys and **Device provisioning** and opening the URL in the *Claim* response in a browser.
-- Use it again, after confirming the URL in a browser, to get the *bearer* token and *twin-id*.
+- Use it again, after confirming the URL in a browser, to get the webhook `authorization` header (Azure **SharedAccessSignature** / SAS), `x-twin-id`, and `webhookUrl`.
 
 ```bash
 curl -X POST "https://hooks.energyid.eu/hello" \
@@ -73,13 +73,15 @@ Do a test and send measurements to the webhook with the headers from the respons
 ```bash
 curl -w "%{response_code}" -X POST "https://hooks.energyid.eu/webhook-in" \
   -H "Content-Type: application/json" \
-  -H "authorization: ENERGYID_BEARER_TOKEN" \
+  -H "authorization: SharedAccessSignature sr=..." \
   -H "x-twin-id: ENERGYID_TWIN_ID" \
   -d '{
     "ts": "1764950877",
     "pv": 67.67
   }'
 ```
+
+Pass `authorization` and `x-twin-id` **exactly** as `/hello` returned them (do not re-encode). EnergyID documents SAS tokens as valid for about 48 hours.
 
 ### Run the application
 
@@ -125,7 +127,8 @@ The application uses SQLite (`data/token.db`) for EnergyID tokens and an offline
 **Tokens**
 
 - Schema migrations in `dbscripts/` run automatically on first use
-- Tokens are reused until they are within 1 hour of expiry
+- `/hello` returns an Azure SharedAccessSignature in `headers.authorization` (EnergyID no longer uses JWT bearer tokens for this webhook). Expiry is taken from the SAS `se` parameter
+- Cached tokens are reused until they are within 1 hour of that expiry
 - HTTP 401 from the webhook triggers an immediate `/hello` refresh and one retry
 
 **Offline queue / batch catch-up**
@@ -164,7 +167,7 @@ The application uses loguru for structured logging with automatic rotation, comp
 - **Compression**: Rotated logs are automatically compressed with gzip
 - **Retention**: Old logs are automatically deleted after 30 days
 - **Structured format**: Logs include timestamps, log levels, module/function names, and line numbers
-- **Security**: Bearer tokens are masked for intentional debug logs; provisioning key/secret values are scrubbed from log messages; exception diagnostics (`diagnose`) are off so frame locals (including credentials) are never written to the log file
+- **Security**: Authorization / SAS tokens are masked for intentional debug logs; provisioning key/secret values are scrubbed from log messages; exception diagnostics (`diagnose`) are off so frame locals (including credentials) are never written to the log file
 
 ### Configuring Logging
 
